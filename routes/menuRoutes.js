@@ -1,14 +1,33 @@
-const express = require('express');
-const {uploadMenuImage,updateMenu,toggleButtonVisibility,getMenuData  } = require('../controllers/MenuController');
-const { authenticate } = require('../middlewares/middleware');
-const multer = require('multer');  
-const upload = multer(); 
+// routes/menuRoutes.js
+const express = require("express");
+const multer = require("multer");
+const {
+  uploadMenuImage,
+  updateMenu,
+  toggleButtonVisibility,
+  getMenuData,
+} = require("../controllers/MenuController");
+const { authenticate } = require("../middlewares/middleware");
+
+// Multer (for parsing form-data)
+const upload = multer();
+
 const router = express.Router();
 
-router.post('/top-img', authenticate, uploadMenuImage);
-router.put('/topBar', authenticate, updateMenu);
-// router.post('/menuBar',  upload.none(), updateMenuBar);
-router.put('/buttonVisibility', authenticate, toggleButtonVisibility);
-router.get('/', authenticate,getMenuData);
+/* =====================
+        MENU ROUTES
+   ===================== */
+
+// ✅ Upload Top Image
+router.post("/top-img", authenticate, uploadMenuImage);
+
+// ✅ Update Menu (text, titles, etc.)
+router.put("/top-bar", authenticate, upload.none(), updateMenu);
+
+// ✅ Toggle Button Visibility
+router.put("/button-visibility", authenticate, upload.none(), toggleButtonVisibility);
+
+// ✅ Get Menu Data
+router.get("/", authenticate, getMenuData);
 
 module.exports = router;

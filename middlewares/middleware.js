@@ -7,7 +7,7 @@ const redisClient = require("../config/redis");
  */
 const authenticate = async (req, res, next) => {
   const authHeader = req.headers["authorization"];
-  console.log("[DEBUG] Incoming Authorization Header:", authHeader);
+  // console.log("[DEBUG] Incoming Authorization Header:", authHeader);
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({
@@ -17,7 +17,7 @@ const authenticate = async (req, res, next) => {
   }
 
   const token = authHeader.split(" ")[1];
-  console.log("[DEBUG] Extracted Token:", token);
+  // console.log("[DEBUG] Extracted Token:", token);
 
   try {
     // Check if the token is blacklisted in Redis
@@ -69,7 +69,7 @@ const blacklistToken = async (token) => {
     if (expiry > 0) {
       // Store in Redis with expiry (auto-removes after token naturally expires)
       await redisClient.setEx(`blacklist:${token}`, expiry, "true");
-      console.log(`[DEBUG] Token blacklisted for ${expiry} seconds`);
+      // console.log(`[DEBUG] Token blacklisted for ${expiry} seconds`);
     }
   } catch (err) {
     console.error("Failed to blacklist token:", err);

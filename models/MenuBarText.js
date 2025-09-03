@@ -15,6 +15,10 @@ const MenuBarText = sequelize.define("MenuBarText", {
     type: DataTypes.STRING,
     allowNull: false,
   },
+  link: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
   pages: {
     type: DataTypes.STRING,
     allowNull: false,
@@ -24,7 +28,11 @@ const MenuBarText = sequelize.define("MenuBarText", {
     type: DataTypes.STRING,
     allowNull: false,
   },
-  risingStar: {
+  pricing: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+    partner: {
     type: DataTypes.STRING,
     allowNull: false,
   },
@@ -32,10 +40,7 @@ const MenuBarText = sequelize.define("MenuBarText", {
     type: DataTypes.STRING,
     allowNull: false,
   },
-  about: {
-    type: DataTypes.STRING,
-    allowNull: false,
-  },
+
 }, {
   timestamps: true, 
   tableName: "menubartext",
