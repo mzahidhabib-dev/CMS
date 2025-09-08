@@ -10,15 +10,10 @@ const HomeImages = sequelize.define(
       autoIncrement: true,
       primaryKey: true,
     },
-    homeId: {
-      type: DataTypes.INTEGER,
-      // references: {
-      //   model: HomeCMS,
-      //   key: "id",
-      // },
-      // onDelete: "CASCADE",
-      allowNull: true
-    },
+    // homeId: {
+    //   type: DataTypes.INTEGER,
+    //   allowNull: true
+    // },
     imageUrl: {
       type: DataTypes.STRING(500),
       allowNull: false,
@@ -26,7 +21,6 @@ const HomeImages = sequelize.define(
   },
   {
     timestamps: true,
-    paranoid: true,
     tableName: "homeimages",
 
   }

@@ -3,447 +3,260 @@ const HomeCMS = require("../models/HomeCms");
 const sequelize = require("../config/db"); 
 const path = require("path");
 const multer = require("multer");
-
-// exports.updateHomeCMS = async (req, res) => {
-//   const transaction = await sequelize.transaction();
-//   try {
-//       const { title, description, appStoreLink, googlePlayLink } = req.body;
-
-//       // Define valid fields
-//       const validFields = ['title', 'description', 'appStoreLink', 'googlePlayLink'];
-//       const receivedFields = Object.keys(req.body);
-
-//       // Check for invalid fields
-//       const invalidFields = receivedFields.filter(field => !validFields.includes(field));
-//       if (invalidFields.length > 0) {
-//           return res.status(400).json({
-//               success: false,
-//               message: `Invalid fields provided: ${invalidFields.join(", ")}`,
-//           });
-//       }
-
-//       // Validate each field
-//       const validateField = (field, value) => {
-//           if (value !== undefined && (typeof value !== 'string' || value.trim() === "")) {
-//               return `${field} must be a non-empty string.`;
-//           }
-//           return null;
-//       };
-
-//       for (const [field, value] of Object.entries(req.body)) {
-//           const validationError = validateField(field, value);
-//           if (validationError) {
-//               return res.status(400).json({
-//                   success: false,
-//                   message: validationError,
-//               });
-//           }
-//       }
-
-//       // Prepare updated fields (camelCase for Sequelize mapping)
-//       let updatedFields = {};
-//       if (title) updatedFields.title = title.trim();
-//       if (description) updatedFields.description = description.trim();
-//       if (appStoreLink) updatedFields.appStoreLink = appStoreLink.trim();
-//       if (googlePlayLink) updatedFields.googlePlayLink = googlePlayLink.trim();
-
-//       // Fetch the existing record (assuming only one row exists with id = 1)
-//       const existingRecord = await HomeCMS.findOne({ where: { id: 1 }, transaction });
-
-//       if (existingRecord) {
-//           // Update only the provided fields
-//           await existingRecord.update(updatedFields, { transaction });
-
-//           // Commit transaction
-//           await transaction.commit();
-
-//           // Fetch the updated record
-//           const updatedRecord = await HomeCMS.findOne({ where: { id: 1 } });
-
-//           return res.status(200).json({
-//               success: true,
-//               message: "HomeCMS updated successfully.",
-//               data: updatedRecord,
-//           });
-//       } else {
-//           return res.status(404).json({
-//               success: false,
-//               message: "No existing HomeCMS record found to update.",
-//           });
-//       }
-//   } catch (error) {
-//       await transaction.rollback();
-//       console.error("[ERROR] Updating HomeCMS:", error.message);
-//       return res.status(500).json({
-//           success: false,
-//           message: "Failed to update HomeCMS. Please try again.",
-//       });
-//   }
-// };  
+const fs = require("fs").promises;
+const { successResponse, errorResponse } = require("../utils/response");
 
 
-// Define allowed fields for HomeCMS
+const ALLOWED_FIELDS = ["title", "description", "appStoreLink", "googlePlayLink"];
 
-
-
-// Define allowed fields for HomeCMS updates
-
-
-const MAX_IMAGES = 12;
-const ALLOWED_FIELDS = ['title', 'description', 'appStoreLink', 'googlePlayLink', 'imageUrls'];
-
-// Function to validate input against allowed fields
-const validateInput = (input, allowedFields) => {
-  const receivedFields = Object.keys(input);
-  const invalidFields = receivedFields.filter(field => !allowedFields.includes(field));
-  return invalidFields;
-};
-
+/* =========================
+   Update Home CMS Section
+   ========================= */
 exports.updateHome = async (req, res) => {
+  const transaction = await sequelize.transaction();
   try {
-    const invalidFields = validateInput(req.body, ALLOWED_FIELDS);
+    // Validate unexpected fields
+    const receivedFields = Object.keys(req.body);
+    const invalidFields = receivedFields.filter(
+      (field) => !ALLOWED_FIELDS.includes(field)
+    );
     if (invalidFields.length > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid fields in request: ${invalidFields.join(', ')}.`,
-      });
+      await transaction.rollback();
+      return errorResponse(
+        res,
+        `Invalid fields in request: ${invalidFields.join(", ")}`,
+        400
+      );
     }
 
-    const { title, description, appStoreLink, googlePlayLink, imageUrls } = req.body;
-
-    // Prepare fields to update only if they are non-empty strings
+    // Prepare sanitized update data
     const updateData = {};
-    for (const field of ALLOWED_FIELDS) {
-      if (field !== 'imageUrls' && req.body[field] !== undefined) {
-        if (typeof req.body[field] === 'string' && req.body[field].trim() !== '') {
-          updateData[field] = req.body[field].trim();
-        }
-        // Accept empty string but skip updating DB
+    ALLOWED_FIELDS.forEach((field) => {
+      if (req.body[field] && typeof req.body[field] === "string") {
+        const value = req.body[field].trim();
+        if (value !== "") updateData[field] = value;
       }
-    }
-
-    // Update HomeCMS if there are valid fields to update
-    if (Object.keys(updateData).length > 0) {
-      const existingCMS = await HomeCMS.findOne({ where: { id: 1 } });
-      if (!existingCMS) {
-        return res.status(404).json({
-          success: false,
-          message: 'No existing HomeCMS record found to update.',
-        });
-      }
-      await existingCMS.update(updateData);
-    }
-
-    // Handle image URLs if present
-    if (imageUrls !== undefined) {
-      let images = typeof imageUrls === 'string' ? JSON.parse(imageUrls) : imageUrls;
-
-      if (!Array.isArray(images)) {
-        return res.status(400).json({
-          success: false,
-          message: 'imageUrls must be an array.',
-        });
-      }
-
-      if (images.length > 0) {
-        // Validate all URLs
-        for (const url of images) {
-          if (typeof url !== 'string' || url.trim() === '') {
-            return res.status(400).json({
-              success: false,
-              message: 'Invalid image URL(s) provided.',
-            });
-          }
-        }
-
-        // Check total image limit
-        const totalImages = await HomeImages.count();
-        if (totalImages + images.length > MAX_IMAGES) {
-          return res.status(400).json({
-            success: false,
-            message: `You can only upload ${MAX_IMAGES - totalImages} more images.`,
-          });
-        }
-
-        // Save images
-        await HomeImages.bulkCreate(images.map(url => ({ imageUrl: url })));
-      }
-      // If imageUrls is [], skip insertion (accepted but ignored)
-    }
-
-    // Fetch updated HomeCMS data
-    const updatedHomeCMS = await HomeCMS.findOne({ where: { id: 1 } });
-
-    // Fetch all image URLs with IDs
-    const allImages = await HomeImages.findAll({ attributes: ['id', 'imageUrl'] });
-    const imageUrlsList = allImages.map(img => ({
-      id: img.id,
-      imageUrl: img.imageUrl
-    }));
-
-    return res.status(200).json({
-      success: true,
-      message: 'Home content updated successfully.',
-      data: {
-        ...updatedHomeCMS.toJSON(),
-        imageUrls: imageUrlsList,
-      },
     });
 
-  } catch (error) {
-    console.error('[ERROR] Updating Home Content:', error.message);
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update home content. Please try again.',
-    });
+    if (Object.keys(updateData).length === 0) {
+      await transaction.rollback();
+      return errorResponse(res, "No valid fields provided to update.", 400);
+    }
+
+    // Fetch HomeCMS (singleton with id = 1)
+    const existingCMS = await HomeCMS.findOne({ where: { id: 1 }, transaction });
+    if (!existingCMS) {
+      await transaction.rollback();
+      return errorResponse(res, "No HomeCMS record found to update.", 404);
+    }
+
+    // Update CMS
+    await existingCMS.update(updateData, { transaction });
+    await transaction.commit();
+
+    // Fetch updated record
+    const updatedCMS = await HomeCMS.findOne({ where: { id: 1 } });
+
+    return successResponse(res, "Home content updated successfully.", updatedCMS);
+  } catch (err) {
+    await transaction.rollback();
+    console.error("[ERROR] Updating Home Content:", err);
+    return errorResponse(
+      res,
+      process.env.NODE_ENV === "production"
+        ? "Failed to update home content. Please try again."
+        : err.message,
+      500
+    );
   }
 };
 
 
 
+const UPLOAD_DIR = path.join(__dirname, "../uploads/home");
+const MAX_IMAGES = 12;
 
+// =========================
+// Multer Config (disk storage)
+// =========================
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/home");
+  destination: async (req, file, cb) => {
+    try {
+      await fs.mkdir(UPLOAD_DIR, { recursive: true });
+      cb(null, UPLOAD_DIR);
+    } catch (err) {
+      console.error("[ERROR] Failed to ensure upload dir:", err.message);
+      cb(err, null);
+    }
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + path.extname(file.originalname));
+    const filename = uniqueSuffix + path.extname(file.originalname);
+    cb(null, filename);
   },
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = /jpeg|jpg|png|gif/;
-  const extName = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-  const mimeType = allowedTypes.test(file.mimetype);
+  const allowed = /jpeg|jpg|png|gif/;
+  const extOk = allowed.test(path.extname(file.originalname).toLowerCase());
+  const mimeOk = allowed.test(file.mimetype);
+  if (extOk && mimeOk) return cb(null, true);
+  cb(new Error("Invalid file type. Only JPEG, PNG, and GIF are allowed."));
+};
 
-  if (extName && mimeType) {
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG, and GIF are allowed."));
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2MB each
+}).array("images", MAX_IMAGES);
+
+// =========================
+// Helpers
+// =========================
+
+// Convert a stored web path like "/uploads/home/abc.jpg" to an absolute FS path.
+const resolveAbsolutePathFromWebPath = (webPath) => {
+  const clean = (webPath || "").replace(/^\//, ""); // remove leading slash
+  // joins "<projectRoot>/controllers/.." + "uploads/home/abc.jpg"
+  return path.join(__dirname, "..", clean);
+};
+
+// Best-effort deletion of a single file
+const deleteFileIfExists = async (absPath) => {
+  try {
+    await fs.unlink(absPath);
+    console.log("[DEBUG] Deleted file:", absPath);
+  } catch (err) {
+    if (err.code === "ENOENT") {
+      console.log("[DEBUG] File not found (skip):", absPath);
+    } else {
+      console.error("[ERROR] unlink failed:", absPath, err.message);
+    }
   }
 };
 
-// Allow multiple images (1 to 12)
-const upload = multer({ storage: storage, fileFilter: fileFilter }).array("images", 12);
+// Rollback newly uploaded files (Multer has already written them)
+const rollbackUploadedFiles = async (files) => {
+  if (!files || !files.length) return;
+  await Promise.all(
+    files.map((f) => deleteFileIfExists(path.join(UPLOAD_DIR, f.filename)))
+  );
+};
 
+// Build absolute URL from request + a web path
+const absoluteUrl = (req, webPath) =>
+  `${req.protocol}://${req.get("host")}${webPath}`;
+
+// =========================
+// Upload Home Images (instant DB save + limit + rollback)
+// =========================
 exports.uploadHomeImages = (req, res) => {
-  upload(req, res, (err) => {
+  upload(req, res, async (err) => {
     if (err instanceof multer.MulterError) {
       console.error("[MULTER ERROR] Uploading Images:", err.message);
-      return res.status(400).json({
-        success: false,
-        message: "Image upload failed due to a file processing error.",
-      });
+      return errorResponse(res, "Image upload failed due to a file processing error.", 400);
     } else if (err) {
       console.error("[ERROR] Uploading Images:", err.message);
-      return res.status(400).json({
-        success: false,
-        message: err.message || "Failed to upload images.",
-      });
+      return errorResponse(res, err.message || "Failed to upload images.", 400);
     }
 
     try {
       if (!req.files || req.files.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "At least one image must be uploaded.",
-        });
+        return errorResponse(res, "At least one image must be uploaded.", 400);
       }
 
-      if (req.files.length > 12) {
-        return res.status(400).json({
-          success: false,
-          message: "You can upload a maximum of 12 images.",
-        });
+      // Enforce global limit
+      const existingCount = await HomeImages.count();
+      const remaining = MAX_IMAGES - existingCount;
+
+      if (remaining <= 0 || req.files.length > remaining) {
+        // We must remove the just-saved files to avoid orphans
+        await rollbackUploadedFiles(req.files);
+        return errorResponse(
+          res,
+          `You can only upload ${Math.max(0, remaining)} more image(s).`,
+          400
+        );
       }
 
-      // Construct URLs for all uploaded images
-      const imagePaths = req.files.map(file => ({
-        imagePath: `${req.protocol}://${req.get("host")}/uploads/home/${file.filename}`
+      // Persist to DB
+      const saved = await HomeImages.bulkCreate(
+        req.files.map((f) => ({
+          imageUrl: `/uploads/home/${f.filename}`, // store web path
+        }))
+      );
+
+      // Build response with absolute URLs
+      const data = saved.map((img) => ({
+        id: img.id,
+        imageUrl: absoluteUrl(req, img.imageUrl),
       }));
 
-      res.status(200).json({
-        success: true,
-        message: "Images uploaded successfully.",
-        data: imagePaths,
-      });
-    } catch (error) {
-      console.error("[ERROR] Handling Uploaded Images:", error.message);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error while handling uploaded images.",
-      });
+      return successResponse(res, "Images uploaded successfully.", data);
+    } catch (e) {
+      console.error("[ERROR] Handling Uploaded Images:", e);
+      // On any failure, roll back the disk writes to prevent orphans
+      await rollbackUploadedFiles(req.files);
+      return errorResponse(res, "Internal server error while handling uploaded images.", 500);
     }
   });
 };
 
-// exports.saveImages = async (req, res) => {
-//   try {
-//     const totalImages = await HomeImages.count();
-    
-//     // Check if the image limit has been reached
-//     if (totalImages >= 12) {
-//       return res.status(400).json({ 
-//         success: false, 
-//         message: "Cannot upload more than 12 images. Delete some first." 
-//       });
-//     }
-
-//     let { imageUrls } = req.body;
-
-//     // Ensure imageUrls is parsed from string to array if it's sent as a JSON string
-//     if (typeof imageUrls === 'string') {
-//       try {
-//         imageUrls = JSON.parse(imageUrls);  // Parse the JSON string to an array
-//       } catch (err) {
-//         return res.status(400).json({ 
-//           success: false, 
-//           message: "Invalid JSON format for image URLs." 
-//         });
-//       }
-//     }
-
-//     // Ensure imageUrls is an array and not empty
-//     if (!Array.isArray(imageUrls) || imageUrls.length === 0) {
-//       return res.status(400).json({ 
-//         success: false, 
-//         message: "At least one image URL is required." 
-//       });
-//     }
-
-//     // Ensure the number of images doesn't exceed the remaining upload limit
-//     if (imageUrls.length > 12 - totalImages) {
-//       return res.status(400).json({ 
-//         success: false, 
-//         message: `You can only upload ${12 - totalImages} more images.` 
-//       });
-//     }
-
-//     // Validate all image URLs
-//     for (const url of imageUrls) {
-//       if (typeof url !== "string" || url.trim() === "") {
-//         return res.status(400).json({ 
-//           success: false, 
-//           message: "Invalid image URL(s) provided." 
-//         });
-//       }
-//     }
-
-//     // Save images to the database
-//     const newImages = await HomeImages.bulkCreate(imageUrls.map(url => ({ imageUrl: url })));
-
-//     return res.status(201).json({ 
-//       success: true, 
-//       message: `${newImages.length} image(s) uploaded successfully.`,
-//       images: newImages 
-//     });
-
-//   } catch (error) {
-//     console.error("[ERROR] Saving Images:", error.message);
-//     return res.status(500).json({ 
-//       success: false, 
-//       message: "Server error while saving images." 
-//     });
-//   }
-// };
-
-
+// =========================
+// Delete Image (DB + local file)
+// =========================
 exports.deleteImage = async (req, res) => {
   try {
-    const { id } = req.query;  
-
-    if (!id) {
-      return res.status(400).json({ success: false, message: "Image ID is required." });
-    }
+    const { id } = req.params; // expect /images/:id
+    if (!id) return errorResponse(res, "Image ID is required.", 400);
 
     const image = await HomeImages.findByPk(id);
-    
-    if (!image) {
-      return res.status(404).json({ success: false, message: "Image not found." });
-    }
+    if (!image) return errorResponse(res, "Image not found.", 404);
 
-    // Delete the image
+    // Delete local file using stored web path
+    const absPath = resolveAbsolutePathFromWebPath(image.imageUrl);
+    await deleteFileIfExists(absPath);
+
+    // Delete DB record
     await image.destroy();
-    
-    return res.status(200).json({ success: true, message: "Image deleted successfully." });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: "Server error." });
+
+    return successResponse(res, "Image deleted successfully.");
+  } catch (err) {
+    console.error("[ERROR] Deleting Image:", err);
+    return errorResponse(res, "Failed to delete image. Please try again.", 500);
   }
 };
 
 
 exports.getHomeContent = async (req, res) => {
   try {
-    // Fetch home CMS content with ID 1 (you can adjust this ID as needed)
-    const homeContent = await HomeCMS.findOne({
-      where: { id: 1 }, // Change the ID as needed or use a dynamic parameter
+    const homeContent = await HomeCMS.findOne({ where: { id: 1 } });
+    const homeImages = await HomeImages.findAll({
+      attributes: ["id", "imageUrl", "createdAt", "updatedAt"],
+      order: [["id", "ASC"]],
     });
 
-    // Fetch all HomeImages independently (since no relation is defined)
-    const homeImages = await HomeImages.findAll();
+    const data = {
+      id: homeContent?.id || null,
+      title: homeContent?.title || "",
+      description: homeContent?.description || "",
+      appStoreLink: homeContent?.appStoreLink || "",
+      googlePlayLink: homeContent?.googlePlayLink || "",
+      imageUrls: homeImages.map((img) => ({
+        id: img.id,
+        imageUrl: absoluteUrl(req, img.imageUrl), // ✅ use helper
+        createdAt: img.createdAt,
+        updatedAt: img.updatedAt,
+      })),
+    };
 
-    // Case 1: If no home content is found but images are available
-    if (!homeContent && homeImages.length > 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Home content not found, but images are available.',
-        data: {
-          imageUrls: homeImages.map(image => ({
-            id: image.id,
-            imageUrl: image.imageUrl
-          }))
-        }
-      });
-    }
-
-    // Case 2: If no home content found and no images either
     if (!homeContent && homeImages.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Home content and images not found.',
-      });
+      return errorResponse(res, "Home content and images not found.", 404);
     }
 
-    // Case 3: If home CMS content is found but no images available
-    if (homeContent && homeImages.length === 0) {
-      return res.status(200).json({
-        success: true,
-        message: 'Home content fetched successfully. No images found.',
-        data: {
-          id: homeContent.id,
-          title: homeContent.title,
-          description: homeContent.description,
-          appStoreLink: homeContent.appStoreLink,
-          googlePlayLink: homeContent.googlePlayLink,
-          imageUrls: []  // No images available
-        }
-      });
-    }
-
-    // Case 4: If home content and images are available
-    if (homeContent && homeImages.length > 0) {
-      return res.status(200).json({
-        success: true,
-        message: 'Home content fetched successfully.',
-        data: {
-          id: homeContent.id,
-          title: homeContent.title,
-          description: homeContent.description,
-          appStoreLink: homeContent.appStoreLink,
-          googlePlayLink: homeContent.googlePlayLink,
-          imageUrls: homeImages.map(image => ({
-            id: image.id,
-            imageUrl: image.imageUrl
-          }))
-        }
-      });
-    }
-  } catch (error) {
-    console.error('Error fetching home content:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch home content. ' + error.message,
-    });
+    return successResponse(res, "Home content fetched successfully.", data);
+  } catch (err) {
+    console.error("[ERROR] Fetching Home Content:", err);
+    return errorResponse(res, "Failed to fetch home content.", 500);
   }
 };
