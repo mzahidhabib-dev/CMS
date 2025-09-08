@@ -13,7 +13,6 @@ const MobileAppImage = sequelize.define("MobileAppImage", {
     },
 }, {
     timestamps: true,   // Adds createdAt & updatedAt
-    paranoid: true,     // Enables soft delete (deletedAt)
     tableName: "mobileappimages",
 });
 

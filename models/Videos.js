@@ -13,7 +13,6 @@ const Video = sequelize.define("Video", {
     },
 }, {
     timestamps: true,   // Adds createdAt & updatedAt
-    paranoid: true,     // Enables soft delete (deletedAt)
     tableName: "videos",
 });
 

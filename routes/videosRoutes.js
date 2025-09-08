@@ -8,7 +8,7 @@ const router = express.Router();
 router.put('/update',authenticate, upload.none(),updateVideosSection);
 router.post('/upload',authenticate,uploadVideos);
 // router.post('/videoUrls', upload.none(),saveVideos);
-router.delete('/delete', authenticate,upload.none(),deleteVideo);
+router.delete('/delete/:id', authenticate,upload.none(),deleteVideo);
 router.get('/',authenticate,getAllVideosSection);
 
 module.exports = router;

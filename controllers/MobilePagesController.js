@@ -1,231 +1,54 @@
-const sequelize = require("../config/db");
-const multer = require("multer");
+// controllers/MobileAppController.js
 const path = require("path");
-const MobileAppImage = require("../models/MobileAppImages");
+const fs = require("fs").promises;
+const multer = require("multer");
+const sequelize = require("../config/db");
 const MobileAppPage = require("../models/MobileAppPages");
+const MobileAppImage = require("../models/MobileAppImages");
+const { successResponse, errorResponse } = require("../utils/response");
 
-// exports.updateMobileAppPage = async (req, res) => {
-//     const transaction = await sequelize.transaction();
-//     try {
-//         const { title, description } = req.body;
-//  console.log(title, description);
-//         // Define valid fields
-//         const validFields = ["title", "description"];
-//         const receivedFields = Object.keys(req.body);
+const MAX_IMAGES = 12;
+const UPLOAD_DIR = path.join(__dirname, "../uploads/mobilePages");
 
-//         // Check for invalid fields
-//         const invalidFields = receivedFields.filter(field => !validFields.includes(field));
-//         if (invalidFields.length > 0) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: `Invalid fields provided: ${invalidFields.join(", ")}`,
-//             });
-//         }
+/* =========================
+   Helpers
+   ========================= */
+const absoluteUrl = (req, webPath) =>
+  `${req.protocol}://${req.get("host")}${webPath}`;
 
-//         // Validate each field
-//         const validateField = (field, value) => {
-//             if (value !== undefined && (typeof value !== "string" || value.trim() === "")) {
-//                 return `${field} must be a non-empty string.`;
-//             }
-//             return null;
-//         };
+const resolveAbsolutePathFromWebPath = (webPath) =>
+  path.join(__dirname, "..", webPath.replace(/^\//, ""));
 
-//         for (const [field, value] of Object.entries(req.body)) {
-//             const validationError = validateField(field, value);
-//             if (validationError) {
-//                 return res.status(400).json({
-//                     success: false,
-//                     message: validationError,
-//                 });
-//             }
-//         }
-
-//         // Prepare updated fields
-//         let updatedFields = {};
-//         if (title) updatedFields.title = title.trim();
-//         if (description) updatedFields.description = description.trim();
-
-//         // Fetch the existing record (assuming a single row exists with id = 1)
-//         const existingRecord = await MobileAppPage.findOne({ where: { id: 1 }, transaction });
-
-//         if (existingRecord) {
-//             // Update only provided fields
-//             await existingRecord.update(updatedFields, { transaction });
-
-//             // Commit transaction
-//             await transaction.commit();
-
-//             // Fetch the updated record
-//             const updatedRecord = await MobileAppPage.findOne({ where: { id: 1 } });
-
-//             return res.status(200).json({
-//                 success: true,
-//                 message: "MobileAppPage updated successfully.",
-//                 data: updatedRecord,
-//             });
-//         } else {
-//             return res.status(404).json({
-//                 success: false,
-//                 message: "No existing MobileAppPage record found to update.",
-//             });
-//         }
-//     } catch (error) {
-//         await transaction.rollback();
-//         console.error("[ERROR] Updating MobileAppPage:", error.message);
-//         return res.status(500).json({
-//             success: false,
-//             message: "Failed to update MobileAppPage. Please try again.",
-//         });
-//     }
-// };
-
-
-exports.updateMobilePage = async (req, res) => {
-    const transaction = await sequelize.transaction();
-    try {
-        const { title, description, imageUrls } = req.body;
-
-        const validFields = ["title", "description", "imageUrls"];
-        const receivedFields = Object.keys(req.body);
-
-        const invalidFields = receivedFields.filter(field => !validFields.includes(field));
-        if (invalidFields.length > 0) {
-            await transaction.rollback();
-            return res.status(400).json({
-                success: false,
-                message: `Invalid fields provided: ${invalidFields.join(", ")}.`,
-            });
-        }
-
-        const updatedFields = {};
-
-        // Handle title
-        if (title !== undefined) {
-            if (typeof title !== "string") {
-                await transaction.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "Title must be a string.",
-                });
-            }
-            if (title.trim() !== "") {
-                updatedFields.title = title.trim();
-            }
-        }
-
-        // Handle description
-        if (description !== undefined) {
-            if (typeof description !== "string") {
-                await transaction.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "Description must be a string.",
-                });
-            }
-            if (description.trim() !== "") {
-                updatedFields.description = description.trim();
-            }
-        }
-
-        // Get existing record
-        const existingRecord = await MobileAppPage.findOne({ where: { id: 1 }, transaction });
-        if (!existingRecord) {
-            await transaction.rollback();
-            return res.status(404).json({
-                success: false,
-                message: "No existing MobileAppPage record found to update.",
-            });
-        }
-
-        // Only update non-empty fields
-        if (Object.keys(updatedFields).length > 0) {
-            await existingRecord.update(updatedFields, { transaction });
-        }
-
-        // Handle imageUrls
-        if (imageUrls !== undefined) {
-            let parsedImageUrls = imageUrls;
-
-            if (typeof parsedImageUrls === "string") {
-                try {
-                    parsedImageUrls = JSON.parse(parsedImageUrls);
-                } catch {
-                    await transaction.rollback();
-                    return res.status(400).json({
-                        success: false,
-                        message: "Invalid JSON format for image URLs.",
-                    });
-                }
-            }
-
-            if (!Array.isArray(parsedImageUrls)) {
-                await transaction.rollback();
-                return res.status(400).json({
-                    success: false,
-                    message: "imageUrls must be an array.",
-                });
-            }
-
-            // Skip updating if array is empty
-            if (parsedImageUrls.length > 0) {
-                for (const url of parsedImageUrls) {
-                    if (typeof url !== "string" || url.trim() === "") {
-                        await transaction.rollback();
-                        return res.status(400).json({
-                            success: false,
-                            message: "All image URLs must be non-empty strings.",
-                        });
-                    }
-                }
-
-                const totalImages = await MobileAppImage.count({ transaction });
-                if (totalImages + parsedImageUrls.length > 12) {
-                    await transaction.rollback();
-                    return res.status(400).json({
-                        success: false,
-                        message: `You can only upload ${12 - totalImages} more images.`,
-                    });
-                }
-
-                await MobileAppImage.bulkCreate(
-                    parsedImageUrls.map(url => ({ imageUrl: url })),
-                    { transaction }
-                );
-            }
-        }
-
-        await transaction.commit();
-
-        // Return full data after update
-        const finalData = await MobileAppPage.findOne({ where: { id: 1 } });
-        const allImages = await MobileAppImage.findAll({ attributes: ["id", "imageUrl"] });
-        const imageUrlsList = allImages.map(img => ({ id: img.id, imageUrl: img.imageUrl }));
-
-        return res.status(200).json({
-            success: true,
-            message: "MobileAppPage updated successfully.",
-            data: {
-                title: finalData.title,
-                description: finalData.description,
-                imageUrls: imageUrlsList,
-            },
-        });
-
-    } catch (error) {
-        await transaction.rollback();
-        console.error("[ERROR] Updating MobileAppPage:", error.message);
-        return res.status(500).json({
-            success: false,
-            message: "Failed to update MobileAppPage. Please try again.",
-        });
+const deleteFileIfExists = async (absPath) => {
+  try {
+    await fs.unlink(absPath);
+    console.log("[DEBUG] Deleted file:", absPath);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      console.error("[ERROR] unlink failed:", absPath, err.message);
     }
+  }
 };
 
+const rollbackUploadedFiles = async (files) => {
+  if (!files || !files.length) return;
+  await Promise.all(
+    files.map((f) => deleteFileIfExists(path.join(UPLOAD_DIR, f.filename)))
+  );
+};
 
-
+/* =========================
+   Multer Config
+   ========================= */
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, "uploads/mobilePages");
+  destination: async (req, file, cb) => {
+    try {
+      await fs.mkdir(UPLOAD_DIR, { recursive: true });
+      cb(null, UPLOAD_DIR);
+    } catch (err) {
+      console.error("[ERROR] Failed to ensure upload dir:", err.message);
+      cb(err, null);
+    }
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
@@ -233,204 +56,171 @@ const storage = multer.diskStorage({
   },
 });
 
-// File Filter: Only Images Allowed
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = /jpeg|jpg|png|gif/;
-  const extName = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-  const mimeType = allowedTypes.test(file.mimetype);
+  const allowed = /jpeg|jpg|png|gif/;
+  const extOk = allowed.test(path.extname(file.originalname).toLowerCase());
+  const mimeOk = allowed.test(file.mimetype);
+  if (extOk && mimeOk) cb(null, true);
+  else cb(new Error("Invalid file type. Only JPEG, PNG, and GIF are allowed."));
+};
 
-  if (extName && mimeType) {
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG, and GIF are allowed."));
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2MB per file
+}).array("images", MAX_IMAGES);
+
+/* =========================
+   Update Mobile Page (text only)
+   ========================= */
+exports.updateMobilePage = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const { title, description } = req.body;
+    const ALLOWED_FIELDS = ["title", "description"];
+
+    const receivedFields = Object.keys(req.body);
+    const invalidFields = receivedFields.filter(
+      (f) => !ALLOWED_FIELDS.includes(f)
+    );
+    if (invalidFields.length > 0) {
+      await transaction.rollback();
+      return errorResponse(
+        res,
+        `Invalid fields: ${invalidFields.join(", ")}`,
+        400
+      );
+    }
+
+    const updateData = {};
+    if (title?.trim()) updateData.title = title.trim();
+    if (description?.trim()) updateData.description = description.trim();
+
+    if (Object.keys(updateData).length === 0) {
+      await transaction.rollback();
+      return errorResponse(res, "No valid fields provided to update.", 400);
+    }
+
+    const page = await MobileAppPage.findOne({ where: { id: 1 }, transaction });
+    if (!page) {
+      await transaction.rollback();
+      return errorResponse(res, "No MobileAppPage record found.", 404);
+    }
+
+    await page.update(updateData, { transaction });
+    await transaction.commit();
+
+    return successResponse(res, "Mobile App Page updated successfully.", page);
+  } catch (err) {
+    await transaction.rollback();
+    console.error("[ERROR] Updating MobileAppPage:", err);
+    return errorResponse(res, "Failed to update Mobile App Page.", 500);
   }
 };
 
-// Multer Upload: Accepts up to 12 images
-const upload = multer({ storage: storage, fileFilter: fileFilter }).array("images", 12);
-
+/* =========================
+   Upload Images (with DB save + limit)
+   ========================= */
 exports.uploadMobileAppImages = (req, res) => {
   upload(req, res, async (err) => {
-    if (err instanceof multer.MulterError) {
-      console.error("[MULTER ERROR] Uploading Images:", err.message);
-      return res.status(400).json({
-        success: false,
-        message: "Image upload failed due to a file processing error.",
-      });
-    } else if (err) {
-      console.error("[ERROR] Uploading Images:", err.message);
-      return res.status(400).json({
-        success: false,
-        message: err.message || "Failed to upload images.",
-      });
+    if (err) {
+      console.error("[UPLOAD ERROR] MobileAppImages:", err.message);
+      return errorResponse(
+        res,
+        err.message || "Failed to upload images.",
+        400
+      );
     }
 
     try {
       if (!req.files || req.files.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "At least one image must be uploaded.",
-        });
+        return errorResponse(res, "At least one image must be uploaded.", 400);
       }
 
-      if (req.files.length > 12) {
-        return res.status(400).json({
-          success: false,
-          message: "You can upload a maximum of 12 images.",
-        });
+      const existingCount = await MobileAppImage.count();
+      const remaining = MAX_IMAGES - existingCount;
+
+      if (remaining <= 0 || req.files.length > remaining) {
+        await rollbackUploadedFiles(req.files);
+        return errorResponse(
+          res,
+          `You can only upload ${Math.max(0, remaining)} more image(s).`,
+          400
+        );
       }
 
-      // Construct URLs for uploaded images
-      const imagePaths = req.files.map(file => ({
-        imageUrl: `${req.protocol}://${req.get("host")}/uploads/mobilePages/${file.filename}`
+      const saved = await MobileAppImage.bulkCreate(
+        req.files.map((f) => ({
+          imageUrl: `/uploads/mobilePages/${f.filename}`,
+        }))
+      );
+
+      const data = saved.map((img) => ({
+        id: img.id,
+        imageUrl: absoluteUrl(req, img.imageUrl),
       }));
 
-      res.status(200).json({
-        success: true,
-        message: "Images uploaded successfully.",
-        data: imagePaths,
-      });
-    } catch (error) {
-      console.error("[ERROR] Handling Uploaded Images:", error.message);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error while handling uploaded images.",
-      });
+      return successResponse(res, "Images uploaded successfully.", data);
+    } catch (err) {
+      await rollbackUploadedFiles(req.files);
+      console.error("[ERROR] Saving MobileAppImages:", err);
+      return errorResponse(res, "Failed to upload images.", 500);
     }
   });
 };
 
-
-// exports.saveMobileAppImages = async (req, res) => {
-//   try {
-//     const totalImages = await MobileAppImage.count();
-
-//     // Check if the image limit has been reached
-//     if (totalImages >= 12) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Cannot upload more than 12 images. Delete some first."
-//       });
-//     }
-
-//     let { imageUrls } = req.body;
-
-//     // Ensure imageUrls is parsed correctly
-//     if (typeof imageUrls === 'string') {
-//       try {
-//         imageUrls = JSON.parse(imageUrls);
-//       } catch (err) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid JSON format for image URLs."
-//         });
-//       }
-//     }
-
-//     // Validate imageUrls
-//     if (!Array.isArray(imageUrls) || imageUrls.length === 0) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "At least one image URL is required."
-//       });
-//     }
-
-//     // Check if upload limit is exceeded
-//     if (imageUrls.length > 12 - totalImages) {
-//       return res.status(400).json({
-//         success: false,
-//         message: `You can only upload ${12 - totalImages} more images.`
-//       });
-//     }
-
-//     // Validate each image URL
-//     for (const url of imageUrls) {
-//       if (typeof url !== "string" || url.trim() === "") {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid image URL(s) provided."
-//         });
-//       }
-//     }
-
-//     // Save images to the database
-//     const newImages = await MobileAppImage.bulkCreate(imageUrls.map(url => ({ imageUrl: url })));
-
-//     return res.status(201).json({
-//       success: true,
-//       message: `${newImages.length} image(s) uploaded successfully.`,
-//       images: newImages
-//     });
-
-//   } catch (error) {
-//     console.error("[ERROR] Saving Images:", error.message);
-//     return res.status(500).json({
-//       success: false,
-//       message: "Server error while saving images."
-//     });
-//   }
-// };
-
+/* =========================
+   Delete Image (DB + local file)
+   ========================= */
 
 exports.deleteMobileAppImage = async (req, res) => {
   try {
-      const { id } = req.query;
+    const { id } = req.params;
+    if (!id) return errorResponse(res, "Image ID is required.", 400);
 
-      // Find existing MobileAppImage record
-      const mobileAppImage = await MobileAppImage.findByPk(id);
-      if (!mobileAppImage) {
-          return res.status(404).json({ success: false, message: "MobileAppImage not found." });
-      }
+    const image = await MobileAppImage.findByPk(id);
+    if (!image) return errorResponse(res, "Image not found.", 404);
 
-      // Soft delete the record
-      await mobileAppImage.destroy();
+    await deleteFileIfExists(resolveAbsolutePathFromWebPath(image.imageUrl));
+    await image.destroy();
 
-      return res.status(200).json({ success: true, message: "MobileAppImage deleted successfully." });
-  } catch (error) {
-      console.error("[ERROR] Deleting MobileAppImage:", error.message);
-      return res.status(500).json({ success: false, message: "Failed to delete MobileAppImage." });
+    return successResponse(res, "Image deleted successfully.");
+  } catch (err) {
+    console.error("[ERROR] Deleting MobileAppImage:", err);
+    return errorResponse(res, "Failed to delete image.", 500);
   }
 };
 
-
+/* =========================
+   Get Mobile App Page Content
+   ========================= */
 exports.getMobileAppContent = async (req, res) => {
   try {
-    // Fetch the single MobileAppPage record
-    const mobileAppPage = await MobileAppPage.findOne();
+    const page = await MobileAppPage.findOne({ where: { id: 1 } });
+    const images = await MobileAppImage.findAll({
+      attributes: ["id", "imageUrl", "createdAt", "updatedAt"],
+      order: [["id", "ASC"]],
+    });
 
-    // Fetch all MobileAppImage records
-    const mobileAppImages = await MobileAppImage.findAll();
-
-    // If MobileAppPage not found
-    if (!mobileAppPage) {
-      return res.status(404).json({
-        success: false,
-        message: 'Mobile App page content not found.',
-      });
+    if (!page && images.length === 0) {
+      return errorResponse(res, "Mobile App Page and images not found.", 404);
     }
 
-    // Build the response
-    const response = {
-      success: true,
-      message: 'Mobile App page content fetched successfully.',
-      data: {
-        id: mobileAppPage.id,
-        title: mobileAppPage.title,
-        description: mobileAppPage.description,
-        imageUrls: mobileAppImages.map(image => ({
-          id: image.id,
-          imageUrl: image.imageUrl
-        }))
-      }
+    const data = {
+      id: page?.id || null,
+      title: page?.title || "",
+      description: page?.description || "",
+      imageUrls: images.map((img) => ({
+        id: img.id,
+        imageUrl: absoluteUrl(req, img.imageUrl),
+        createdAt: img.createdAt,
+        updatedAt: img.updatedAt,
+      })),
     };
 
-    return res.status(200).json(response);
-
-  } catch (error) {
-    console.error("[ERROR] Fetching MobileAppPage and MobileAppImages:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch Mobile App content." + error.message, 
-    });
+    return successResponse(res, "Mobile App content fetched successfully.", data);
+  } catch (err) {
+    console.error("[ERROR] Fetching MobileAppContent:", err);
+    return errorResponse(res, "Failed to fetch Mobile App content.", 500);
   }
 };
