@@ -16,8 +16,8 @@ const UPLOAD_DIR = path.join(__dirname, "../uploads/videos");
 const absoluteUrl = (req, webPath) =>
   `${req.protocol}://${req.get("host")}${webPath}`;
 
-const resolveAbsolutePathFromWebPath = (webPath) =>
-  path.join(__dirname, "..", webPath.replace(/^\//, ""));
+// const resolveAbsolutePathFromWebPath = (webPath) =>
+//   path.join(__dirname, "..", webPath.replace(/^\//, ""));
 
 const deleteFileIfExists = async (absPath) => {
   try {
