@@ -22,7 +22,6 @@ const FeatureCard = sequelize.define("FeatureCard", {
 }, {
     tableName: "featurecards", // ✅ Match database table name
     timestamps: true,
-    paranoid: true 
 });
 
 module.exports = FeatureCard;

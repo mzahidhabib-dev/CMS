@@ -1,338 +1,323 @@
-const sequelize = require("../config/db"); 
-const path = require("path")
+const sequelize = require("../config/db");
+const path = require("path");
 const multer = require("multer");
+const fs = require("fs").promises;
 const Feature = require("../models/Features");
 const FeatureCard = require("../models/FeatureCards");
+const { successResponse, errorResponse } = require("../utils/response");
 
-//in db, columns names are changed to heading, detail. so this api will cause error fix it first.
-exports.updateFeature = async (req, res) => {
-    const transaction = await sequelize.transaction();
-    try {
-        const { heading, detail } = req.body;
+// =====================================
+// Config
+// =====================================
+const UPLOAD_DIR = path.join(__dirname, "../uploads/features");
+const MAX_ICON_SIZE = 2 * 1024 * 1024; // 2MB
+const ALLOWED_TYPES = /jpeg|jpg|png|gif|svg/;
 
-
-        if (!('heading' in req.body) && !('detail' in req.body)) {
-            return res.status(400).json({
-                success: false,
-                message: "At least one of 'heading' or 'detail' is required."
-            });
-        }
-        if (!('heading' in req.body) && !('detail' in req.body)) {
-            return res.status(400).json({
-                success: false,
-                message: "At least one of 'heading' or 'detail' is required."
-            });
-        }
-         
-
-
-        // Define valid fields
-        const validFields = ["heading", "detail"];
-        const receivedFields = Object.keys(req.body);
-
-        // Check for invalid fields
-        const invalidFields = receivedFields.filter(field => !validFields.includes(field));
-        if (invalidFields.length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: `Invalid fields provided: ${invalidFields.join(", ")}`,
-            });
-        }
-
-        // Validate inputs (must be non-empty strings)
-        const errors = {};
-        if ('heading' in req.body && (typeof heading !== 'string' || heading.trim() === "")) {
-            errors.heading = "Heading must be a non-empty string.";
-        }
-        if ('detail' in req.body && (typeof detail !== 'string' || detail.trim() === "")) {
-            errors.detail = "Detail must be a non-empty string.";
-        }
-
-        if (Object.keys(errors).length > 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Validation failed.",
-                errors,
-            });
-        }
-
-        // Prepare fields to update
-        const updatedFields = {};
-        if (heading !== undefined) updatedFields.heading = heading.trim();
-        if (detail !== undefined) updatedFields.detail = detail.trim();
-
-        // Fetch existing feature (assumes only one record exists with id = 1)
-        const existingFeature = await Feature.findOne({ where: { id: 1 }, transaction });
-
-        if (!existingFeature) {
-            return res.status(404).json({
-                success: false,
-                message: "No existing feature record found to update.",
-            });
-        }
-
-        // Update the feature
-        await existingFeature.update(updatedFields, { transaction });
-        await transaction.commit();
-
-        // Get updated record
-        const updatedFeature = await Feature.findOne({ where: { id: 1 } });
-
-        return res.status(200).json({
-            success: true,
-            message: "Feature updated successfully.",
-            data: updatedFeature,
-        });
-    } catch (error) {
-        await transaction.rollback();
-        console.error("[ERROR] Updating Feature:", error.message);
-        return res.status(500).json({
-            success: false,
-            message: "Failed to update Feature. Please try again.",
-        });
-    }
-};
-
-// **Storage Configuration**
+// =====================================
+// Multer Setup
+// =====================================
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, "uploads/features"); // Store in 'uploads/features'
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(null, uniqueSuffix + path.extname(file.originalname)); // Unique filename
+  destination: async (req, file, cb) => {
+    try {
+      await fs.mkdir(UPLOAD_DIR, { recursive: true });
+      cb(null, UPLOAD_DIR);
+    } catch (err) {
+      console.error("[ERROR] Failed to ensure upload dir:", err.message);
+      cb(err, null);
     }
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    cb(null, uniqueSuffix + path.extname(file.originalname));
+  },
 });
 
-// **File Type Validation**
 const fileFilter = (req, file, cb) => {
-    const allowedTypes = /jpeg|jpg|png|gif|svg/;
-    const extName = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-    const mimeType = allowedTypes.test(file.mimetype);
-
-    if (extName && mimeType) {
-        cb(null, true);
-    } else {
-        cb(new Error("Invalid file type. Only JPEG, PNG, GIF, and SVG are allowed."));
-    }
+  const extOk = ALLOWED_TYPES.test(
+    path.extname(file.originalname).toLowerCase()
+  );
+  const mimeOk = ALLOWED_TYPES.test(file.mimetype);
+  if (extOk && mimeOk) return cb(null, true);
+  cb(new Error("Invalid file type. Only JPEG, PNG, GIF, and SVG are allowed."));
 };
 
-// **Multer Upload Setup**
-const upload = multer({ storage: storage, fileFilter: fileFilter }).single("icon");
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: MAX_ICON_SIZE },
+}).single("icon");
 
-// **Upload Feature Icon API**
-exports.uploadFeatureIcon = (req, res) => {
+// Async wrapper for multer
+const handleUpload = (req, res) =>
+  new Promise((resolve, reject) => {
     upload(req, res, (err) => {
-        if (err instanceof multer.MulterError) {
-            console.error("[MULTER ERROR] Uploading Icon:", err.message);
-            return res.status(400).json({
-                success: false,
-                message: "Icon upload failed due to a file processing error.",
-            });
-        } else if (err) {
-            console.error("[ERROR] Uploading Icon:", err.message);
-            return res.status(400).json({
-                success: false,
-                message: err.message || "Failed to upload icon.",
-            });
-        }
-
-        try {
-            if (!req.file) {
-                return res.status(400).json({
-                    success: false,
-                    message: "No icon uploaded.",
-                });
-            }
-
-            // Construct the icon URL (adjusted to match your preferred path format)
-            const iconPath = `${req.protocol}://${req.get("host")}/uploads/features/${req.file.filename}`;
-
-            res.status(200).json({
-                success: true,
-                message: "Icon uploaded successfully.",
-                iconPath,
-            });
-        } catch (error) {
-            console.error("[ERROR] Handling Uploaded Icon:", error.message);
-            res.status(500).json({
-                success: false,
-                message: "Internal server error while handling uploaded icon.",
-            });
-        }
+      if (err) reject(err);
+      else resolve();
     });
-};
+  });
 
+// =====================================
+// Helpers
+// =====================================
+const absoluteUrl = (req, webPath) =>
+  webPath ? `${req.protocol}://${req.get("host")}${webPath}` : null;
 
-// **Create FeatureCard**
-exports.createFeatureCard = async (req, res) => {
-    try {
-        const { icon, title, description } = req.body;
-
-        // Validate input
-        if (!icon || typeof title !== "string" || title.trim() === "") {
-            return res.status(400).json({ success: false, message: "icon is required and must be a non-empty string." });
-        }
-
-        if (!title || typeof title !== "string" || title.trim() === "") {
-            return res.status(400).json({ success: false, message: "Title is required and must be a non-empty string." });
-        }
-        if (!description || typeof description !== "string" || description.trim() === "") {
-            return res.status(400).json({ success: false, message: "Description is required and must be a non-empty string." });
-        }
-
-        // Create feature card
-        const newFeatureCard = await FeatureCard.create({ icon, title: title.trim(), description: description.trim() });
-
-        return res.status(201).json({
-            success: true,
-            message: "FeatureCard created successfully.",
-            data: newFeatureCard,
-        });
-    } catch (error) {
-        console.error("[ERROR] Creating FeatureCard:", error.message);
-        return res.status(500).json({ success: false, message: "Failed to create FeatureCard." });
-    }
-};
-
-exports.getAllFeatureCards = async (req, res) => {
+const deleteFileIfExists = async (absPath) => {
   try {
-    // Fetch the single Feature record
-    const feature = await Feature.findOne();
-
-    // Fetch all FeatureCard records
-    const featureCards = await FeatureCard.findAll();
-
-    // If feature not found
-    if (!feature) {
-      return res.status(404).json({
-        success: false,
-        message: 'Feature content not found.',
-      });
+    await fs.unlink(absPath);
+    console.log("[DEBUG] Deleted file:", absPath);
+  } catch (err) {
+    if (err.code === "ENOENT") {
+      console.log("[DEBUG] File not found (skip):", absPath);
+    } else {
+      console.error("[ERROR] unlink failed:", absPath, err.message);
     }
-
-    // Build the response
-    const response = {
-      success: true,
-      message: 'Feature content fetched successfully.',
-      data: {
-        feature: {
-          id: feature.id,
-          heading: feature.heading,
-          detail: feature.detail
-          // add more fields from Feature model if needed
-        },
-        featureCards: featureCards.map(card => ({
-          id: card.id,
-          title: card.title,
-          description: card.description,
-          icon: card.icon
-          // add more fields from FeatureCard model if needed
-        }))
-      }
-    };
-
-    return res.status(200).json(response);
-
-  } catch (error) {
-    console.error("[ERROR] Fetching Feature and FeatureCards:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch Feature and FeatureCards. " + error.message,
-    });
   }
 };
 
+// =====================================
+// Update Feature (heading, detail)
+// =====================================
+exports.updateFeature = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const { heading, detail } = req.body;
 
-// **Update FeatureCard**
-exports.updateFeatureCard = async (req, res) => {
-    try {
-        const { id, icon, title, description } = req.body;
-
-        // Validate ID
-        if (!id) {
-            return res.status(400).json({ success: false, message: "FeatureCard ID is required." });
-        }
-
-        // Check if ID is a valid number (assuming id is a number, adjust as needed)
-        if (isNaN(id)) {
-            return res.status(400).json({ success: false, message: "FeatureCard ID must be a valid number." });
-        }
-
-        // console.log("Updating FeatureCard with ID:", id);
-
-        // Find existing record
-        const featureCard = await FeatureCard.findByPk(id);
-        if (!featureCard) {
-            return res.status(404).json({ success: false, message: "FeatureCard not found." });
-        }
-
-        // Prepare updated fields
-        let updatedFields = {};
-
-        // Validate icon (if provided)
-        if (icon) {
-            // Check if the icon is a valid URL (basic validation for example)
-            const urlPattern = /^(https?:\/\/[^\s]+)$/;
-            if (!urlPattern.test(icon)) {
-                return res.status(400).json({ success: false, message: "Icon URL must be valid." });
-            }
-            updatedFields.icon = icon.trim();
-        }
-
-        // Validate title (if provided)
-        if (title) {
-            if (title.trim() === "") {
-                return res.status(400).json({ success: false, message: "Title cannot be empty." });
-            }
-            updatedFields.title = title.trim();
-        }
-
-        // Validate description (if provided)
-        if (description) {
-            if (description.trim() === "") {
-                return res.status(400).json({ success: false, message: "Description cannot be empty." });
-            }
-            updatedFields.description = description.trim();
-        }
-
-        // Check if any fields are provided
-        if (Object.keys(updatedFields).length === 0) {
-            return res.status(400).json({ success: false, message: "No valid fields provided for update." });
-        }
-
-        // Update the record
-        await featureCard.update(updatedFields);
-
-        return res.status(200).json({
-            success: true,
-            message: "FeatureCard updated successfully.",
-            data: featureCard
-        });
-
-    } catch (error) {
-        console.error("[ERROR] Updating FeatureCard:", error.message);
-        return res.status(500).json({ success: false, message: "Failed to update FeatureCard." });
+    if (!heading && !detail) {
+      return errorResponse(
+        res,
+        "At least one of 'heading' or 'detail' is required.",
+        400
+      );
     }
+
+    // Validation
+    const errors = {};
+    if (
+      heading !== undefined &&
+      (typeof heading !== "string" || heading.trim() === "")
+    ) {
+      errors.heading = "Heading must be a non-empty string.";
+    }
+    if (
+      detail !== undefined &&
+      (typeof detail !== "string" || detail.trim() === "")
+    ) {
+      errors.detail = "Detail must be a non-empty string.";
+    }
+    if (Object.keys(errors).length > 0) {
+      return errorResponse(res, errors, 400);
+    }
+
+    // Prepare fields
+    const updatedFields = {};
+    if (heading !== undefined) updatedFields.heading = heading.trim();
+    if (detail !== undefined) updatedFields.detail = detail.trim();
+
+    // Fetch record (assuming only one row exists with id = 1)
+    const existingFeature = await Feature.findOne({ where: { id: 1 } });
+    if (!existingFeature) {
+      await transaction.rollback();
+      return errorResponse(
+        res,
+        "No existing Feature record found to update.",
+        404
+      );
+    }
+
+    await existingFeature.update(updatedFields, { transaction });
+    await transaction.commit();
+
+    return successResponse(
+      res,
+      "Feature updated successfully.",
+      existingFeature
+    );
+  } catch (error) {
+    await transaction.rollback();
+    console.error("[ERROR] Updating Feature:", error);
+    return errorResponse(res, "Failed to update Feature. Please try again.", 500);
+  }
 };
 
-// **Delete FeatureCard (Soft Delete)**
-exports.deleteFeatureCard = async (req, res) => {
+// =====================================
+// Create FeatureCard (upload + save DB)
+// =====================================
+exports.createFeatureCard = async (req, res) => {
+  try {
+    await handleUpload(req, res);
+
+    const transaction = await sequelize.transaction();
     try {
-        const { id } = req.query;
+      if (!req.file) {
+        return errorResponse(res, "Icon is required.", 400);
+      }
 
-        // Find existing record
-        const featureCard = await FeatureCard.findByPk(id);
-        if (!featureCard) {
-            return res.status(404).json({ success: false, message: "FeatureCard not found." });
-        }
+      const { title, description } = req.body;
+      const errors = {};
+      if (!title || title.trim() === "")
+        errors.title = "Title is required and must be a non-empty string.";
+      if (!description || description.trim() === "")
+        errors.description =
+          "Description is required and must be a non-empty string.";
+      if (Object.keys(errors).length > 0) {
+        await deleteFileIfExists(path.join(UPLOAD_DIR, req.file.filename));
+        return errorResponse(res, errors, 400);
+      }
 
-        // Soft delete the record
-        await featureCard.destroy();
+      const webPath = `/uploads/features/${req.file.filename}`;
+      const newCard = await FeatureCard.create(
+        { icon: webPath, title: title.trim(), description: description.trim() },
+        { transaction }
+      );
 
-        return res.status(200).json({ success: true, message: "FeatureCard deleted successfully." });
+      await transaction.commit();
+
+      return successResponse(res, "FeatureCard created successfully.", {
+        id: newCard.id,
+        title: newCard.title,
+        description: newCard.description,
+        icon: absoluteUrl(req, newCard.icon),
+      });
     } catch (error) {
-        console.error("[ERROR] Deleting FeatureCard:", error.message);
-        return res.status(500).json({ success: false, message: "Failed to delete FeatureCard." });
+      await transaction.rollback();
+      console.error("[ERROR] Creating FeatureCard:", error.message);
+      if (req.file) {
+        await deleteFileIfExists(path.join(UPLOAD_DIR, req.file.filename));
+      }
+      return errorResponse(res, "Failed to create FeatureCard.", 500);
     }
+  } catch (err) {
+    console.error("[ERROR] Uploading Icon:", err.message);
+    return errorResponse(
+      res,
+      err.message || "Icon upload failed due to a file error.",
+      400
+    );
+  }
+};
+
+// =====================================
+// Get Feature + FeatureCards
+// =====================================
+exports.getAllFeatureCards = async (req, res) => {
+  try {
+    const feature = await Feature.findOne();
+    if (!feature) return errorResponse(res, "Feature content not found.", 404);
+
+    const featureCards = await FeatureCard.findAll();
+    const data = {
+      feature: {
+        id: feature.id,
+        heading: feature.heading,
+        detail: feature.detail,
+      },
+      featureCards: featureCards.map((card) => ({
+        id: card.id,
+        title: card.title,
+        description: card.description,
+        icon: absoluteUrl(req, card.icon),
+      })),
+    };
+
+    console.log(`[DEBUG] Fetched ${featureCards.length} feature cards.`);
+    return successResponse(res, "Feature content fetched successfully.", data);
+  } catch (error) {
+    console.error("[ERROR] Fetching Feature and FeatureCards:", error.message);
+    return errorResponse(res, "Failed to fetch Feature and FeatureCards.", 500);
+  }
+};
+
+// =====================================
+// Update FeatureCard (replace icon safely)
+// =====================================
+exports.updateFeatureCard = async (req, res) => {
+  try {
+    await handleUpload(req, res);
+
+    const transaction = await sequelize.transaction();
+    try {
+      const { id } = req.params;
+      const { title, description } = req.body;
+
+      if (!id) {
+        if (req.file) await deleteFileIfExists(path.join(UPLOAD_DIR, req.file.filename));
+        return errorResponse(res, "FeatureCard ID is required.", 400);
+      }
+
+      const featureCard = await FeatureCard.findByPk(id);
+      if (!featureCard) {
+        if (req.file) await deleteFileIfExists(path.join(UPLOAD_DIR, req.file.filename));
+        return errorResponse(res, "FeatureCard not found.", 404);
+      }
+
+      let updatedFields = {};
+      if (title && title.trim() !== "") updatedFields.title = title.trim();
+      if (description && description.trim() !== "")
+        updatedFields.description = description.trim();
+
+      let oldIconPath;
+      if (req.file) {
+        const newWebPath = `/uploads/features/${req.file.filename}`;
+        oldIconPath = featureCard.icon
+          ? path.join(__dirname, "..", featureCard.icon)
+          : null;
+        updatedFields.icon = newWebPath;
+      }
+
+      await featureCard.update(updatedFields, { transaction });
+      await transaction.commit();
+
+      if (req.file && oldIconPath) {
+        await deleteFileIfExists(oldIconPath);
+        console.log("[DEBUG] Old icon deleted:", oldIconPath);
+      }
+
+      return successResponse(res, "FeatureCard updated successfully.", {
+        id: featureCard.id,
+        title: featureCard.title,
+        description: featureCard.description,
+        icon: absoluteUrl(req, featureCard.icon),
+      });
+    } catch (error) {
+      await transaction.rollback();
+      console.error("[ERROR] Updating FeatureCard:", error.message);
+      if (req.file) {
+        await deleteFileIfExists(path.join(UPLOAD_DIR, req.file.filename));
+        console.log("[DEBUG] Rolled back new icon:", req.file.filename);
+      }
+      return errorResponse(res, "Failed to update FeatureCard.", 500);
+    }
+  } catch (err) {
+    console.error("[ERROR] Uploading Icon:", err.message);
+    return errorResponse(res, "Icon upload failed.", 400);
+  }
+};
+
+// =====================================
+// Delete FeatureCard (remove DB + file)
+// =====================================
+exports.deleteFeatureCard = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) return errorResponse(res, "FeatureCard ID is required.", 400);
+
+    const featureCard = await FeatureCard.findByPk(id);
+    if (!featureCard) return errorResponse(res, "FeatureCard not found.", 404);
+
+    const iconPath = featureCard.icon;
+    await featureCard.destroy();
+
+    if (iconPath) {
+      const absPath = path.join(__dirname, "..", iconPath);
+      await deleteFileIfExists(absPath);
+    } else {
+      console.log("[DEBUG] No icon path stored in DB for this FeatureCard.");
+    }
+
+    return successResponse(res, "FeatureCard deleted successfully.");
+  } catch (error) {
+    console.error("[ERROR] Deleting FeatureCard:", error.message);
+    return errorResponse(res, "Failed to delete FeatureCard.", 500);
+  }
 };

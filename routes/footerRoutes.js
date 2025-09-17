@@ -1,15 +1,35 @@
-const express = require('express');
-const {updateFooter,uploadFooterImage,getFooterContent,deleteSocialLink,updateSocialLink,addSocialLink } = require('../controllers/FooterController');
-const { authenticate } = require('../middlewares/middleware');
-const multer = require('multer');  
-const upload = multer(); 
+const express = require("express");
 const router = express.Router();
+const {
+  updateFooter,
+  addSocialLink,
+  updateSocialLink,
+  deleteSocialLink,
+  getFooterContent,
+} = require("../controllers/FooterController");
+const { authenticate } = require("../middlewares/middleware");
+const multer = require("multer");
 
-router.put('/update',authenticate, upload.none(),updateFooter);
-router.post('/upload',authenticate,uploadFooterImage);
-router.post('/add', upload.none(),addSocialLink);
-router.put('/edit',authenticate, upload.none(),updateSocialLink);
-router.delete('/delete',authenticate, upload.none(),deleteSocialLink);
-router.get('/', authenticate,getFooterContent);
+// Multer instance for parsing form-data without files
+const upload = multer();
+
+// =======================
+// 🔹 Footer Routes
+// =======================
+
+// Update main Footer (email, phoneCode, phoneNumber)
+router.put("/update", authenticate, upload.none(), updateFooter);
+
+// Create new Social Link (upload + save)
+router.post("/add", authenticate, addSocialLink);
+
+// Update Social Link
+router.put("/update-link/:id", authenticate, updateSocialLink);
+
+// Delete Social Link
+router.delete("/delete/:id", authenticate, deleteSocialLink);
+
+// Get all Footer content
+router.get("/", authenticate, getFooterContent);
 
 module.exports = router;
