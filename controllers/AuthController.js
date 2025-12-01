@@ -22,7 +22,7 @@ exports.login = async (req, res) => {
 
     const user = await Admin.findOne({ where: { email } });
     if (!user) {
-      return errorResponse(res, "Invalid email or password", 401);
+      return errorResponse(res, "Admin not found", 401);
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
@@ -194,7 +194,7 @@ exports.resetPassword = async (req, res) => {
       return errorResponse(res, "Password and confirmPassword are required", 400);
 
     if (newPassword !== confirmPassword)
-      return errorResponse(res, "Passwords do not match", 400);
+      return errorResponse(res, "New Passwords and Confirm Password do not match", 400);
 
     // JWT middleware should set req.user after verification
     const user = await Admin.findByPk(req.user.id);

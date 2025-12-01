@@ -29,9 +29,7 @@ app.use(bodyParser.json());
 
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-app.get("/check", (req, res) => {
-  res.send("✅ Backend is working on port 3000");
-});
+
 
 // Routes
 app.use('/api/admin', authRoutes);

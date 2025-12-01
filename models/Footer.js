@@ -15,7 +15,7 @@ const Footer = sequelize.define("Footer", {
         },
     },
     phoneCode: {
-        type: DataTypes.STRING(10), // e.g., "+1", "+44", "+91"
+        type: DataTypes.STRING(20), // e.g., "+1", "+44", "+91"
         allowNull: false,
     },
     phoneNumber: {

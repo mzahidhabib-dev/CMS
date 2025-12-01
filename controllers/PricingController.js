@@ -169,7 +169,7 @@ async getCard(req, res) {
       console.error("[ERROR] Fetching Pricing:", error.message);
       return errorResponse(res, "Failed to fetch Pricing.", 500);
     }
-  },
+},
 
 
 

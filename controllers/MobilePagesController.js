@@ -118,56 +118,87 @@ exports.updateMobilePage = async (req, res) => {
   }
 };
 
+
 /* =========================
-   Upload Images (with DB save + limit)
+   Upload Mobile App Images
    ========================= */
-exports.uploadMobileAppImages = (req, res) => {
+exports.uploadMobileAppImages = async (req, res) => {
+  console.log("[INFO] Upload Mobile App Images: Start");
+
   upload(req, res, async (err) => {
     if (err) {
-      console.error("[UPLOAD ERROR] MobileAppImages:", err.message);
-      return errorResponse(
-        res,
-        err.message || "Failed to upload images.",
-        400
-      );
+      console.error("[ERROR] Multer upload failed:", err.message);
+      return errorResponse(res, `Upload failed: ${err.message}`, 400);
     }
 
+    console.log("[DEBUG] Files received:", req.files?.map(f => f.filename));
+
+    if (!req.files || req.files.length === 0) {
+      console.warn("[WARN] No files uploaded");
+      return errorResponse(res, "No images uploaded.", 400);
+    }
+
+    const transaction = await sequelize.transaction();
+
     try {
-      if (!req.files || req.files.length === 0) {
-        return errorResponse(res, "At least one image must be uploaded.", 400);
-      }
+      const existingImagesCount = await MobileAppImage.count();
+      console.log("[DEBUG] Existing images count:", existingImagesCount);
 
-      const existingCount = await MobileAppImage.count();
-      const remaining = MAX_IMAGES - existingCount;
+      const remainingSlots = MAX_IMAGES - existingImagesCount;
+      console.log("[DEBUG] Remaining slots available:", remainingSlots);
 
-      if (remaining <= 0 || req.files.length > remaining) {
+      if (remainingSlots <= 0) {
+        console.warn("[WARN] No remaining slots for upload");
         await rollbackUploadedFiles(req.files);
         return errorResponse(
           res,
-          `You can only upload ${Math.max(0, remaining)} more image(s).`,
+          `Maximum limit reached. No more images can be uploaded.`,
           400
         );
       }
 
-      const saved = await MobileAppImage.bulkCreate(
-        req.files.map((f) => ({
-          imageUrl: `/uploads/mobilePages/${f.filename}`,
-        }))
-      );
+      if (req.files.length > remainingSlots) {
+        console.warn("[WARN] Too many files uploaded. Rolling back...");
+        await rollbackUploadedFiles(req.files);
+        return errorResponse(
+          res,
+          `You can upload only ${remainingSlots} more image(s).`,
+          400
+        );
+      }
 
-      const data = saved.map((img) => ({
-        id: img.id,
-        imageUrl: absoluteUrl(req, img.imageUrl),
+      const records = req.files.map((file) => ({
+        imageUrl: `/uploads/mobilePages/${file.filename}`,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       }));
 
-      return successResponse(res, "Images uploaded successfully.", data);
-    } catch (err) {
+      console.log("[DEBUG] Records to insert into DB:", records);
+
+      const savedImages = await MobileAppImage.bulkCreate(records, { transaction });
+      await transaction.commit();
+
+      console.log("[INFO] Images saved successfully:", savedImages.map(i => i.id));
+
+      return successResponse(
+        res,
+        "Images uploaded successfully.",
+        savedImages.map((img) => ({
+          id: img.id,
+          imageUrl: absoluteUrl(req, img.imageUrl),
+          createdAt: img.createdAt,
+          updatedAt: img.updatedAt,
+        }))
+      );
+    } catch (error) {
+      console.error("[ERROR] Upload failed, rolling back:", error);
+      await transaction.rollback();
       await rollbackUploadedFiles(req.files);
-      console.error("[ERROR] Saving MobileAppImages:", err);
       return errorResponse(res, "Failed to upload images.", 500);
     }
   });
 };
+
 
 /* =========================
    Delete Image (DB + local file)
